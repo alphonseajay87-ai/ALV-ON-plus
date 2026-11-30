@@ -1,73 +1,56 @@
-
-name: Android APK Builder
+name: Build ALVéON+ APK
 
 on:
   push:
-    branches:
-      - main
-  pull_request:
-    branches:
-      - main
+    branches: [main, master]
+    tags: ['v*']
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
-  group: android-${{ github.ref }}
+  group: build-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   build:
-    name: Build Android APK
     runs-on: ubuntu-latest
     timeout-minutes: 30
-
     steps:
-      # 1. Get source code
-      - name: Checkout
-        uses: actions/checkout@v6
+      - uses: actions/checkout@v4
 
-      # 2. Install Java
-      - name: Setup JDK
-        uses: actions/setup-java@v6
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: 17
 
-      # 3. Configure Android SDK
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v4
+      - name: Accept Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - uses: gradle/actions/setup-gradle@v4
         with:
-          accept-android-sdk-licenses: true
-          log-accepted-android-sdk-licenses: false
-          packages: platform-tools
+          cache-read-only: false
 
-      # 4. Configure Gradle and caching
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v6
-        with:
-          cache-provider: basic
-
-      # 5. Verify Gradle wrapper
-      - name: Verify project
+      - name: Build debug APK
         run: |
-          if [ ! -f "./gradlew" ]; then
-            echo "::error::Gradle wrapper not found!"
-            exit 1
-          fi
           chmod +x ./gradlew
+          ./gradlew --no-daemon --stacktrace assembleDebug
 
-      # 6. Build debug APK
-      - name: Build APK
-        run: ./gradlew assembleDebug --no-daemon --stacktrace
+      - name: Rename APK
+        run: |
+          APK=$(find app/build/outputs/apk/debug -name '*.apk' | head -n 1)
+          cp "$APK" ALVEON-plus.apk
+          ls -lh ALVEON-plus.apk
 
-      # 7. Upload APK
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
-          name: Android-APK
-          path: |
-            **/build/outputs/apk/**/*.apk
+          name: ALVEON-plus-apk
+          path: ALVEON-plus.apk
           if-no-files-found: error
-          retention-days: 14
+
+      - name: Attach to release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ALVEON-plus.apk
